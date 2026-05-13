@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>植物大战植物</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #0a0a14;
+  background-image:
+    radial-gradient(ellipse at 20% 50%, rgba(76, 175, 80, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, rgba(255, 215, 0, 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 80%, rgba(139, 69, 19, 0.06) 0%, transparent 50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  font-family: 'Inter', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  overflow: hidden;
+}
+
+#game-container {
+  position: relative;
+  background: rgba(20, 20, 40, 0.6);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  box-shadow:
+    0 0 80px rgba(100, 180, 100, 0.1),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+    0 24px 64px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  transition: box-shadow 0.3s;
+}
+
+canvas { display: block; cursor: crosshair; }
+
+/* ---- HUD ---- */
+#hud {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 10;
+  display: flex; align-items: center; padding: 12px 20px; gap: 16px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(10,10,20,0.9) 60%, rgba(10,10,20,0) 100%);
+  padding-bottom: 20px;
+}
+
+#sun-display {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(255, 215, 0, 0.08);
+  border: 1px solid rgba(255, 215, 0, 0.25);
+  border-radius: 40px; padding: 6px 18px;
+  pointer-events: auto;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: all 0.2s;
+}
+#sun-display:hover { border-color: rgba(255,215,0,0.5); box-shadow: 0 0 20px rgba(255,215,0,0.15); }
+.sun-icon { font-size: 20px; filter: drop-shadow(0 0 4px rgba(255,215,0,0.6)); }
+#sun-count {
+  color: #FFD700; font-size: 20px; font-weight: 700; min-width: 32px; text-align: center;
+  text-shadow: 0 0 10px rgba(255,215,0,0.4);
+  letter-spacing: 1px;
+}
+
+#plant-cards {
+  display: flex; gap: 10px; flex: 1; justify-content: center; pointer-events: auto;
+}
+
+.plant-card {
+  width: 66px; height: 80px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative; overflow: hidden;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.plant-card::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.06) 0%, transparent 50%);
+  border-radius: 12px; pointer-events: none;
+}
+.plant-card:hover {
+  border-color: rgba(255, 215, 0, 0.5);
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4), 0 0 20px rgba(255,215,0,0.15);
+  background: rgba(255, 255, 255, 0.08);
+}
+.plant-card.selected {
+  border-color: #4ade80;
+  box-shadow: 0 0 24px rgba(74, 222, 128, 0.35), 0 8px 24px rgba(0,0,0,0.4);
+  transform: translateY(-4px);
+  background: rgba(74, 222, 128, 0.1);
+}
+.plant-card.disabled {
+  opacity: 0.3; cursor: not-allowed; filter: grayscale(0.6);
+}
+.plant-card.disabled:hover { transform: none; box-shadow: none; border-color: rgba(255,255,255,0.1); }
+.plant-card .card-emoji { font-size: 28px; line-height: 1; position: relative; z-index: 1; }
+.plant-card .card-cost {
+  color: #fbbf24; font-size: 12px; font-weight: 700; margin-top: 3px;
+  position: relative; z-index: 1;
+  text-shadow: 0 0 6px rgba(251,191,36,0.4);
+}
+.plant-card .card-label {
+  color: rgba(255,255,255,0.5); font-size: 9px; font-weight: 600; margin-top: -1px;
+  position: relative; z-index: 1; letter-spacing: 0.5px;
+}
+.plant-card .card-cooldown {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: rgba(0,0,0,0.75); height: 0%; z-index: 2;
+  border-radius: 0 0 11px 11px;
+  transition: height 0.15s linear;
+}
+
+#wave-info {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 40px; padding: 6px 18px; pointer-events: auto;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+#wave-text {
+  color: #f87171; font-size: 14px; font-weight: 700;
+  text-shadow: 0 0 8px rgba(248,113,113,0.3);
+  letter-spacing: 1px;
+}
+
+/* ---- MODAL ---- */
+#message-overlay {
+  position: absolute; inset: 0; z-index: 100;
+  background: rgba(0,0,0,0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 16px;
+}
+#message-overlay.hidden { display: none; }
+
+#message-box {
+  background: rgba(30, 30, 60, 0.8);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 215, 0, 0.25);
+  border-radius: 20px; padding: 40px 56px; text-align: center;
+  box-shadow: 0 0 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05) inset;
+}
+#message-title { color: #FFD700; font-size: 36px; font-weight: 800; margin-bottom: 12px; letter-spacing: 1px; }
+#message-text { color: rgba(255,255,255,0.6); font-size: 15px; margin-bottom: 28px; font-weight: 500; }
+#message-btn {
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  border: none; border-radius: 40px; padding: 12px 36px;
+  font-size: 15px; font-weight: 700; cursor: pointer; color: #1a1a2e;
+  transition: all 0.2s; letter-spacing: 0.5px;
+  box-shadow: 0 4px 16px rgba(245,158,11,0.3);
+}
+#message-btn:hover { transform: scale(1.04); box-shadow: 0 6px 24px rgba(245,158,11,0.45); }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="game-canvas"></canvas>
+  <div id="hud">
+    <div id="sun-display">
+      <span class="sun-icon">☀️</span>
+      <span id="sun-count">200</span>
+    </div>
+    <div id="plant-cards"></div>
+    <div id="wave-info"><span id="wave-text">准备开始</span></div>
+  </div>
+  <div id="message-overlay" class="hidden">
+    <div id="message-box">
+      <h2 id="message-title"></h2>
+      <p id="message-text"></p>
+      <button id="message-btn">重新开始</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// CONSTANTS — tuned for easier, more fun gameplay
+// ============================================================
+const GRID_ROWS = 5, GRID_COLS = 9;
+const CELL_W = 80, CELL_H = 90;
+const GRID_X = 42, GRID_Y = 100;
+const CANVAS_W = 900, CANVAS_H = 600;
+
+const STARTING_SUN  = 200;
+const SUN_VALUE      = 50;
+const SUN_FALL_MIN   = 3500;  // sky sun every 3.5-5.5s
+const SUN_FALL_RANGE = 2000;
+const SUN_PRODUCE_CD = 7000;  // sunflower produces every 7s
+const SUN_LIFETIME   = 12000; // sun stays 12s before fading
+
+const PLANT_DEFS = {
+  sunflower: { key:'sunflower', name:'向日葵',   cost:25,  hp:100, color:'#fbbf24', emoji:'🌻', cooldown:4000,  type:'producer' },
+  peashooter:{ key:'peashooter',name:'豌豆射手', cost:75,  hp:100, color:'#4ade80', emoji:'🫛', cooldown:2500,  type:'attacker', shootInterval:1400 },
+  wallnut:   { key:'wallnut',   name:'坚果墙',   cost:25,  hp:400, color:'#a16207', emoji:'🥜', cooldown:12000, type:'defender' },
+  cherrybomb:{ key:'cherrybomb',name:'樱桃炸弹', cost:100, hp:1,   color:'#ef4444', emoji:'🍒', cooldown:20000, type:'bomber' },
+  snowpea:   { key:'snowpea',   name:'寒冰射手', cost:125, hp:100, color:'#67e8f9', emoji:'❄️', cooldown:2500,  type:'attacker', shootInterval:1900, slows:true }
+};
+
+const ENEMY_DEFS = {
+  weedling:  { key:'weedling', name:'杂草',      hp:100, speed:0.018, damage:8,  color:'#4ade80', emoji:'🌿', attackInterval:1200 },
+  thornvine: { key:'thornvine',name:'荆棘藤',    hp:180, speed:0.025, damage:12, color:'#f87171', emoji:'🌵', attackInterval:1200 },
+  poisonivy: { key:'poisonivy',name:'毒藤',      hp:130, speed:0.028, damage:15, color:'#a78bfa', emoji:'☠️', attackInterval:1000 },
+  hogweed:   { key:'hogweed',  name:'巨型猪草',  hp:400, speed:0.014, damage:30, color:'#84cc16', emoji:'🌳', attackInterval:1800 },
+  kudzu:     { key:'kudzu',    name:'葛藤',      hp:80,  speed:0.055, damage:8,  color:'#22d3ee', emoji:'🍃', attackInterval:1000 }
+};
+
+const WAVES = [
+  // Wave 1: gentle intro
+  { enemies: [{ type:'weedling', count:5, interval:5000 }] },
+  // Wave 2
+  { enemies: [
+    { type:'weedling', count:4, interval:4000 },
+    { type:'thornvine', count:3, interval:5000 }
+  ]},
+  // Wave 3
+  { enemies: [
+    { type:'weedling', count:4, interval:3500 },
+    { type:'thornvine', count:4, interval:4000 },
+    { type:'poisonivy', count:3, interval:5000 }
+  ]},
+  // Wave 4
+  { enemies: [
+    { type:'weedling', count:5, interval:3000 },
+    { type:'thornvine', count:4, interval:3500 },
+    { type:'poisonivy', count:3, interval:4000 },
+    { type:'hogweed', count:2, interval:7000 }
+  ]},
+  // Wave 5: final
+  { enemies: [
+    { type:'weedling', count:6, interval:2500 },
+    { type:'thornvine', count:4, interval:3000 },
+    { type:'poisonivy', count:4, interval:3500 },
+    { type:'hogweed', count:2, interval:6000 },
+    { type:'kudzu', count:5, interval:3500 }
+  ]}
+];
+const WAVE_TOTAL = WAVES.length;
+
+const PEA_SPEED   = 0.3;
+const PEA_DAMAGE  = 25;
+const SLOW_TIME   = 2500;
+const SLOW_RATIO  = 0.45;
+
+// ============================================================
+// GRID
+// ============================================================
+function gridToPixel(r,c){ return {x:GRID_X+c*CELL_W, y:GRID_Y+r*CELL_H}; }
+function pixelToGrid(px,py){
+  const c=Math.floor((px-GRID_X)/CELL_W), r=Math.floor((py-GRID_Y)/CELL_H);
+  if(r>=0&&r<GRID_ROWS&&c>=0&&c<GRID_COLS) return {row:r,col:c};
+  return null;
+}
+function isInGrid(x,y){ return x>=GRID_X&&x<GRID_X+GRID_COLS*CELL_W && y>=GRID_Y&&y<GRID_Y+GRID_ROWS*CELL_H; }
+function randRow(){ return Math.floor(Math.random()*GRID_ROWS); }
+
+// ============================================================
+// ENTITIES
+// ============================================================
+let _pid=0,_eid=0,_prid=0,_sid=0;
+
+class Plant {
+  constructor(t,r,c){
+    this.id=++_pid; this.typeKey=t; this.def=PLANT_DEFS[t];
+    this.row=r; this.col=c; this.hp=this.def.hp; this.maxHp=this.def.hp; this.alive=true;
+    let p=gridToPixel(r,c); this.x=p.x; this.y=p.y; this.w=CELL_W-8; this.h=CELL_H-8;
+    this.shotT=0; this.prodT=0; this.exploding=false; this.explT=0;
+    this.bobOff=Math.random()*Math.PI*2; // idle bob animation
+  }
+  get cx(){return this.x+this.w/2} get cy(){return this.y+this.h/2}
+  hurt(v){this.hp-=v; if(this.hp<=0){this.hp=0;this.alive=false}}
+  canShoot(now){return this.def.type==='attacker'&&now-this.shotT>=this.def.shootInterval}
+  canProd(now){return now-this.prodT>=SUN_PRODUCE_CD}
+  markShot(now){this.shotT=now}
+  markProd(now){this.prodT=now}
+  hasTarget(enemies){return enemies.some(e=>e.alive&&e.row===this.row&&e.x>this.cx)}
+  detonate(){
+    if(this.def.type!=='bomber')return[];
+    this.alive=false; this.exploding=true; this.explT=500;
+    let a=[];
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)a.push({row:this.row+dr,col:this.col+dc});
+    return a;
+  }
+  update(dt){if(this.exploding){this.explT-=dt; if(this.explT<=0)this.exploding=false}}
+}
+
+class Enemy {
+  constructor(t,r){
+    this.id=++_eid; this.typeKey=t; this.def=ENEMY_DEFS[t]; this.row=r;
+    this.hp=this.def.hp; this.maxHp=this.def.hp; this.alive=true; this.reachedEnd=false;
+    this.x=GRID_X+GRID_COLS*CELL_W+30+Math.random()*100;
+    this.y=GRID_Y+r*CELL_H+5; this.w=CELL_W-20; this.h=CELL_H-10;
+    this.baseSpd=this.def.speed; this.spdMul=1; this.slowT=0; this.atkT=0;
+    this.blocked=false; this.blocker=null;
+  }
+  get cx(){return this.x+this.w/2} get cy(){return this.y+this.h/2}
+  get speed(){return this.baseSpd*this.spdMul}
+  hurt(v){this.hp-=v; if(this.hp<=0){this.hp=0;this.alive=false}}
+  update(now,dt,plants){
+    if(this.slowT>0){this.slowT-=dt; if(this.slowT<=0)this.spdMul=1}
+    this.blocked=false; this.blocker=null;
+    for(let p of plants){
+      if(!p.alive||p.exploding||p.row!==this.row)continue;
+      if(this.x<p.x+p.w&&this.x+this.w>p.x){this.blocked=true;this.blocker=p;break}
+    }
+    if(this.blocked){
+      if(now-this.atkT>=this.def.attackInterval){this.atkT=now; if(this.blocker&&this.blocker.alive)this.blocker.hurt(this.def.damage)}
+    }else{this.x-=this.speed*dt}
+    if(this.x<GRID_X-10){this.reachedEnd=true;this.alive=false}
+  }
+}
+
+class Projectile {
+  constructor(x,y,row,slow){
+    this.id=++_prid; this.x=x; this.y=y; this.row=row; this.speed=PEA_SPEED;
+    this.dmg=PEA_DAMAGE; this.slow=!!slow; this.alive=true; this.r=7;
+  }
+  update(dt){this.x+=this.speed*dt; if(this.x>960)this.alive=false}
+  hit(e){
+    if(!e.alive||e.row!==this.row)return false;
+    let cx=Math.max(e.x,Math.min(this.x,e.x+e.w)),cy=Math.max(e.y,Math.min(this.y,e.y+e.h));
+    return (this.x-cx)**2+(this.y-cy)**2<this.r**2;
+  }
+}
+
+class Sun {
+  constructor(x,y,ty){
+    this.id=++_sid; this.x=x; this.y=y; this.ty=ty||y+400; this.val=SUN_VALUE;
+    this.alive=true; this.fall=0.06; this.life=0; this.maxLife=SUN_LIFETIME; this.rad=26;
+  }
+  update(dt){
+    this.life+=dt;
+    if(this.y<this.ty){this.y+=this.fall*dt; if(this.y>=this.ty)this.y=this.ty}
+    if(this.life>this.maxLife)this.alive=false;
+  }
+  fading(){return this.life>this.maxLife*0.7}
+  hit(px,py){return Math.hypot(px-this.x,py-this.y)<this.rad}
+}
+
+// ============================================================
+// GAME
+// ============================================================
+class Game {
+  constructor(){this.reset()}
+  reset(){
+    this.sun=STARTING_SUN; this.plants=[]; this.enemies=[]; this.projectiles=[]; this.suns=[];
+    this.grid=Array.from({length:5},()=>Array(9).fill(null));
+    this.waveI=0; this.waveOn=false; this.between=true; this.waveTimer=3000;
+    this.queue=[]; this.spawnT=0; this.over=false; this.win=false;
+    this.lastSky=0; this.time=0; this.sel=null; this.cds={};
+  }
+
+  startWave(i){
+    this.waveI=i; this.waveOn=true; this.between=false; this.queue=[];
+    let w=WAVES[i];
+    for(let g of w.enemies)
+      for(let j=0;j<g.count;j++)
+        this.queue.push({type:g.type,at:Math.max(0,j*g.interval+(Math.random()*2000-1000))});
+    this.queue.sort((a,b)=>a.at-b.at); this.spawnT=0;
+  }
+
+  spawn(t){this.enemies.push(new Enemy(t,randRow()))}
+
+  update(dt){
+    if(this.over)return;
+    this.time+=dt;
+
+    // sky sun
+    if(this.time-this.lastSky>SUN_FALL_MIN+Math.random()*SUN_FALL_RANGE){
+      this.lastSky=this.time;
+      this.suns.push(new Sun(GRID_X+40+Math.random()*(GRID_COLS*CELL_W-80),-40,GRID_Y+Math.random()*(GRID_ROWS*CELL_H)));
+    }
+
+    // between waves
+    if(this.between){this.waveTimer-=dt; if(this.waveTimer<=0){if(this.waveI>=WAVE_TOTAL){this.win=true;this.over=true;return}this.startWave(this.waveI)}}
+
+    // spawn
+    if(this.waveOn){this.spawnT+=dt; while(this.queue.length&&this.queue[0].at<=this.spawnT)this.spawn(this.queue.shift().type)}
+
+    // plants
+    for(let p of this.plants)p.update(dt);
+
+    // sunflower produce
+    for(let p of this.plants){
+      if(p.typeKey==='sunflower'&&p.alive&&p.canProd(this.time)){
+        p.markProd(this.time);
+        this.suns.push(new Sun(GRID_X+p.col*CELL_W+CELL_W/2,GRID_Y+p.row*CELL_H+20,GRID_Y+p.row*CELL_H+70));
+      }
+    }
+
+    // shoot
+    for(let p of this.plants){
+      if(p.def.type!=='attacker'||!p.alive||!p.canShoot(this.time)||!p.hasTarget(this.enemies))continue;
+      p.markShot(this.time);
+      this.projectiles.push(new Projectile(p.cx+20,p.cy-4,p.row,p.def.slows));
+    }
+
+    // projectiles
+    for(let p of this.projectiles)p.update(dt);
+    for(let p of this.projectiles){
+      if(!p.alive)continue;
+      for(let e of this.enemies){if(!e.alive)continue; if(p.hit(e)){e.hurt(p.dmg); if(p.slow){e.slowT=SLOW_TIME;e.spdMul=SLOW_RATIO}p.alive=false;break}}
+    }
+    this.projectiles=this.projectiles.filter(p=>p.alive);
+
+    // enemies
+    for(let e of this.enemies)e.update(this.time,dt,this.plants);
+
+    // cleanup
+    this.plants=this.plants.filter(p=>p.alive||p.exploding);
+    this.plants=this.plants.filter(p=>p.alive);
+
+    for(let e of this.enemies){if(e.reachedEnd){this.over=true;this.win=false;return}}
+    this.enemies=this.enemies.filter(e=>e.alive);
+
+    for(let s of this.suns)s.update(dt);
+    this.suns=this.suns.filter(s=>s.alive);
+
+    for(let r=0;r<5;r++)for(let c=0;c<9;c++)if(this.grid[r][c]&&!this.grid[r][c].alive)this.grid[r][c]=null;
+
+    // wave done?
+    if(this.waveOn&&this.queue.length===0&&this.enemies.length===0){
+      this.waveOn=false; this.between=true; this.waveI++;
+      if(this.waveI>=WAVE_TOTAL){this.win=true;this.over=true;return}
+      this.waveTimer=5000;
+    }
+  }
+
+  free(r,c){return!this.grid[r][c]}
+
+  place(t,r,c){
+    let p=new Plant(t,r,c); this.plants.push(p); this.grid[r][c]=p;
+    if(t==='cherrybomb'){
+      let a=p.detonate();
+      for(let {row:ar,col:ac} of a)
+        for(let e of this.enemies)
+          if(e.alive&&e.row===ar&&Math.abs(Math.floor((e.cx-GRID_X)/CELL_W)-ac)<=1)e.hurt(1800);
+    }
+    return p;
+  }
+
+  takeSun(s){this.sun+=s.val;s.alive=false}
+  cdLeft(k){return this.cds[k]?Math.max(0,this.cds[k]-this.time):0}
+  setCD(k){this.cds[k]=this.time+PLANT_DEFS[k].cooldown}
+}
+
+// ============================================================
+// RENDERER
+// ============================================================
+class Renderer {
+  constructor(cv,g){
+    this.cv=cv; this.ctx=cv.getContext('2d'); this.g=g;
+    cv.width=CANVAS_W; cv.height=CANVAS_H; this.mx=-1; this.my=-1;
+  }
+
+  draw(t){
+    this.t=t||0;
+    this.ctx.clearRect(0,0,CANVAS_W,CANVAS_H);
+    this.bg(); this.grid(); this.suns(); this.projs(); this.plants(); this.enemies(); this.hover(); this.bar();
+  }
+
+  bg(){
+    let c=this.ctx;
+    let g=c.createLinearGradient(0,0,0,CANVAS_H);
+    g.addColorStop(0,'#1a2f1a'); g.addColorStop(0.3,'#1e3a1e'); g.addColorStop(1,'#0f1f0f');
+    c.fillStyle=g; c.fillRect(0,0,CANVAS_W,CANVAS_H);
+    // ground plate
+    c.fillStyle='rgba(20,40,20,0.7)';
+    rrect(c,GRID_X-6,GRID_Y-6,GRID_COLS*CELL_W+12,GRID_ROWS*CELL_H+12,10);
+    c.fill();
+    c.strokeStyle='rgba(255,255,255,0.06)'; c.lineWidth=1;
+    c.stroke();
+  }
+
+  grid(){
+    let c=this.ctx;
+    for(let r=0;r<GRID_ROWS;r++){
+      for(let cl=0;cl<GRID_COLS;cl++){
+        let {x,y}=gridToPixel(r,cl);
+        c.fillStyle=(r+cl)%2===0?'#263f1f':'#1f361a';
+        let px=2,py=2;
+        rrect(c,x+px,y+py,CELL_W-px*2,CELL_H-py*2,6);
+        c.fill();
+        c.strokeStyle='rgba(255,255,255,0.04)'; c.lineWidth=1;
+        c.stroke();
+      }
+    }
+  }
+
+  suns(){
+    let c=this.ctx;
+    for(let s of this.g.suns){
+      if(!s.alive)continue;
+      let a=s.fading()?0.35+0.3*Math.sin(s.life*0.008):1;
+      c.save(); c.globalAlpha=a;
+      // outer glow
+      let g=c.createRadialGradient(s.x,s.y,6,s.x,s.y,s.rad+6);
+      g.addColorStop(0,'rgba(255,215,0,0.8)'); g.addColorStop(0.5,'rgba(255,180,0,0.3)'); g.addColorStop(1,'rgba(255,150,0,0)');
+      c.fillStyle=g; c.beginPath(); c.arc(s.x,s.y,s.rad+6,0,Math.PI*2); c.fill();
+      // emoji
+      c.font='30px serif'; c.textAlign='center'; c.textBaseline='middle';
+      c.fillText('☀️',s.x,s.y);
+      c.restore();
+    }
+  }
+
+  projs(){
+    let c=this.ctx;
+    for(let p of this.g.projectiles){
+      if(!p.alive)continue;
+      c.fillStyle=p.slow?'#67e8f9':'#4ade80';
+      c.shadowColor=p.slow?'rgba(103,232,249,0.6)':'rgba(74,222,128,0.5)';
+      c.shadowBlur=6; c.beginPath(); c.arc(p.x,p.y,p.r,0,Math.PI*2); c.fill();
+      c.shadowBlur=0;
+      c.strokeStyle='rgba(255,255,255,0.6)'; c.lineWidth=1.5; c.stroke();
+    }
+  }
+
+  plants(){
+    let c=this.ctx, t=this.t;
+    for(let p of this.g.plants){
+      if(!p.alive&&!p.exploding)continue;
+      if(p.exploding){
+        let prog=1-p.explT/500, r=65*prog;
+        c.save(); c.globalAlpha=1-prog;
+        let g=c.createRadialGradient(p.cx,p.cy,0,p.cx,p.cy,r);
+        g.addColorStop(0,'#fff'); g.addColorStop(0.2,'#fef08a'); g.addColorStop(0.5,'#f97316'); g.addColorStop(1,'rgba(239,68,68,0)');
+        c.fillStyle=g; c.beginPath(); c.arc(p.cx,p.cy,r,0,Math.PI*2); c.fill();
+        c.restore(); continue;
+      }
+      let bob=Math.sin(t*0.003+p.bobOff)*2;
+      // shadow
+      c.fillStyle='rgba(0,0,0,0.2)';
+      c.beginPath(); c.ellipse(p.cx,p.y+p.h/2+4,p.w/2-2,3,0,0,Math.PI*2); c.fill();
+      // body
+      let bx=p.x+4, by=p.y+8+bob, bw=p.w-8, bh=p.h-12;
+      let grad=c.createLinearGradient(bx,by,bx,by+bh);
+      grad.addColorStop(0,lighten(p.def.color,30)); grad.addColorStop(1,lighten(p.def.color,-10));
+      c.fillStyle=grad;
+      rrect(c,bx,by,bw,bh,8); c.fill();
+      c.strokeStyle='rgba(255,255,255,0.2)'; c.lineWidth=1.5; c.stroke();
+      // emoji
+      c.font='34px serif'; c.textAlign='center'; c.textBaseline='middle';
+      c.fillText(p.def.emoji,p.cx,p.cy-10+bob);
+      // name
+      c.font='600 10px "Inter","Microsoft YaHei",sans-serif'; c.fillStyle='rgba(255,255,255,0.7)';
+      c.fillText(p.def.name,p.cx,p.y+p.h-8+bob);
+      // hp
+      if(p.hp<p.maxHp){
+        let bw2=p.w-16,bh2=4,bx2=p.x+8,by2=p.y+2;
+        c.fillStyle='rgba(0,0,0,0.4)'; rrect(c,bx2,by2,bw2,bh2,2); c.fill();
+        let rt=p.hp/p.maxHp;
+        c.fillStyle=rt>0.5?'#4ade80':rt>0.25?'#fbbf24':'#ef4444';
+        rrect(c,bx2,by2,bw2*rt,bh2,2); c.fill();
+      }
+    }
+  }
+
+  enemies(){
+    let c=this.ctx;
+    for(let e of this.g.enemies){
+      if(!e.alive)continue;
+      let slow=e.slowT>0;
+      // shadow
+      c.fillStyle='rgba(0,0,0,0.25)';
+      c.beginPath(); c.ellipse(e.cx,e.y+e.h/2+4,e.w/2-2,3,0,0,Math.PI*2); c.fill();
+      // body
+      let bx=e.x, by=e.y+8, bw=e.w, bh=e.h-8;
+      let clr=slow?'#94a3b8':e.def.color;
+      let grad=c.createLinearGradient(bx,by,bx,by+bh);
+      grad.addColorStop(0,lighten(clr,20)); grad.addColorStop(1,lighten(clr,-15));
+      c.fillStyle=grad;
+      rrect(c,bx,by,bw,bh,8); c.fill();
+      c.strokeStyle=slow?'rgba(148,163,184,0.5)':'rgba(0,0,0,0.25)'; c.lineWidth=1.5; c.stroke();
+      // slow icon
+      if(slow){c.font='11px serif'; c.textAlign='center'; c.fillText('❄️',e.cx,e.y-2)}
+      // emoji
+      c.font='32px serif'; c.textAlign='center'; c.textBaseline='middle';
+      c.fillText(e.def.emoji,e.cx,e.cy-6);
+      // name
+      c.font='600 9px "Inter","Microsoft YaHei",sans-serif'; c.fillStyle='rgba(255,255,255,0.65)';
+      c.fillText(e.def.name,e.cx,e.y+e.h-8);
+      // hp
+      let bw2=e.w-8,bh2=3,bx2=e.x+4,by2=e.y+2;
+      c.fillStyle='rgba(0,0,0,0.4)'; rrect(c,bx2,by2,bw2,bh2,2); c.fill();
+      let rt=e.hp/e.maxHp;
+      c.fillStyle=rt>0.5?'#4ade80':rt>0.25?'#fbbf24':'#ef4444';
+      rrect(c,bx2,by2,bw2*rt,bh2,2); c.fill();
+    }
+  }
+
+  hover(){
+    let g=this.g;
+    if(!g.sel||this.mx<0)return;
+    let pos=pixelToGrid(this.mx,this.my);
+    if(!pos||!g.free(pos.row,pos.col))return;
+    let {x,y}=gridToPixel(pos.row,pos.col);
+    let c=this.ctx;
+    c.fillStyle='rgba(74,222,128,0.1)';
+    rrect(c,x+2,y+2,CELL_W-4,CELL_H-4,6); c.fill();
+    c.strokeStyle='rgba(74,222,128,0.5)'; c.lineWidth=2;
+    c.setLineDash([6,4]); rrect(c,x+3,y+3,CELL_W-6,CELL_H-6,6); c.stroke(); c.setLineDash([]);
+  }
+
+  bar(){
+    let c=this.ctx;
+    c.fillStyle='rgba(10,14,10,0.5)'; c.fillRect(0,0,CANVAS_W,98);
+    // subtle bottom line
+    let grad=c.createLinearGradient(0,98,0,100);
+    grad.addColorStop(0,'rgba(255,255,255,0.06)'); grad.addColorStop(1,'transparent');
+    c.fillStyle=grad; c.fillRect(0,98,CANVAS_W,2);
+    // title
+    c.font='700 13px "Inter","Microsoft YaHei",sans-serif';
+    c.fillStyle='rgba(255,255,255,0.25)'; c.textAlign='right';
+    c.fillText('PLANTS vs PLANTS',CANVAS_W-20,90);
+  }
+}
+
+// helpers
+function rrect(c,x,y,w,h,r){
+  c.beginPath(); c.moveTo(x+r,y); c.lineTo(x+w-r,y);
+  c.quadraticCurveTo(x+w,y,x+w,y+r); c.lineTo(x+w,y+h-r);
+  c.quadraticCurveTo(x+w,y+h,x+w-r,y+h); c.lineTo(x+r,y+h);
+  c.quadraticCurveTo(x,y+h,x,y+h-r); c.lineTo(x,y+r);
+  c.quadraticCurveTo(x,y,x+r,y); c.closePath();
+}
+function lighten(hex,amt){
+  let h=hex.replace('#','');
+  if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  let r=Math.min(255,Math.max(0,parseInt(h.substr(0,2),16)+amt));
+  let g=Math.min(255,Math.max(0,parseInt(h.substr(2,2),16)+amt));
+  let b=Math.min(255,Math.max(0,parseInt(h.substr(4,2),16)+amt));
+  return `rgb(${r},${g},${b})`;
+}
+
+// ============================================================
+// UI
+// ============================================================
+const cv=document.getElementById('game-canvas');
+const sunEl=document.getElementById('sun-count');
+const waveEl=document.getElementById('wave-text');
+const cardsEl=document.getElementById('plant-cards');
+const overlay=document.getElementById('message-overlay');
+const msgT=document.getElementById('message-title');
+const msgB=document.getElementById('message-text');
+const msgBtn=document.getElementById('message-btn');
+
+const game=new Game();
+const ren=new Renderer(cv,game);
+const order=['sunflower','peashooter','wallnut','cherrybomb','snowpea'];
+const cards={};
+
+function buildCards(){
+  cardsEl.innerHTML='';
+  for(let k of order){
+    let d=PLANT_DEFS[k];
+    let el=document.createElement('div');
+    el.className='plant-card';
+    el.innerHTML=`<span class="card-emoji">${d.emoji}</span><span class="card-cost">☀ ${d.cost}</span><span class="card-label">${d.name}</span><div class="card-cooldown" style="height:0%"></div>`;
+    el.addEventListener('click',()=>pick(k));
+    cardsEl.appendChild(el); cards[k]=el;
+  }
+}
+
+function pick(k){
+  if(game.sel===k){game.sel=null;cv.style.cursor='crosshair';sync();return}
+  if(game.sun<PLANT_DEFS[k].cost)return;
+  if(game.cdLeft(k)>0)return;
+  game.sel=k; cv.style.cursor='copy'; sync();
+}
+
+function sync(){
+  for(let k of order){
+    let el=cards[k],d=PLANT_DEFS[k],cd=game.cdLeft(k);
+    el.classList.remove('selected','disabled');
+    if(game.sel===k)el.classList.add('selected');
+    if(game.sun<d.cost||cd>0)el.classList.add('disabled');
+    let bar=el.querySelector('.card-cooldown');
+    bar.style.height=cd>0?(cd/d.cooldown*100)+'%':'0%';
+  }
+}
+
+cv.addEventListener('mousemove',e=>{let r=cv.getBoundingClientRect(); ren.mx=e.clientX-r.left; ren.my=e.clientY-r.top});
+cv.addEventListener('click',e=>{
+  if(game.over)return;
+  let r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
+  for(let s of game.suns){if(s.alive&&s.hit(mx,my)){game.takeSun(s);sync();return}}
+  if(game.sel&&isInGrid(mx,my)){
+    let pos=pixelToGrid(mx,my);
+    if(pos&&game.free(pos.row,pos.col)){
+      let d=PLANT_DEFS[game.sel];
+      if(game.sun>=d.cost){game.sun-=d.cost; game.place(game.sel,pos.row,pos.col); game.setCD(game.sel); game.sel=null; cv.style.cursor='crosshair'}
+    }
+  }else if(game.sel){game.sel=null;cv.style.cursor='crosshair'}
+  sync();
+});
+
+msgBtn.addEventListener('click',()=>{overlay.classList.add('hidden'); game.reset(); cv.style.cursor='crosshair'; buildCards()});
+
+function hud(){
+  sunEl.textContent=Math.floor(game.sun);
+  if(game.between&&!game.over)waveEl.textContent=game.waveI>=WAVE_TOTAL?'最终波':`Wave ${game.waveI+1} 即将到来`;
+  else if(game.waveOn)waveEl.textContent=`Wave ${game.waveI+1}`;
+  sync();
+  if(game.over){overlay.classList.remove('hidden'); msgT.textContent=game.win?'🎉 胜利!':'💀 防线失守'; msgB.textContent=game.win?'你成功抵御了所有入侵植物!':'入侵植物突破了最后一道防线...'}
+}
+
+// ============================================================
+// LOOP
+// ============================================================
+buildCards();
+let lt=0;
+function loop(ts){
+  if(!lt)lt=ts;
+  let dt=Math.min(ts-lt,100); lt=ts;
+  game.update(dt); ren.draw(ts); hud();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
