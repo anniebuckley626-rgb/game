@@ -1,0 +1,74 @@
+name: game static checks
+"on":
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: game-html-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  html:
+    name: game-index
+    if: github.repository == 'anniebuckley626-rgb/game' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Fetch a fixed file without running project code
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          cd "$RUNNER_TEMP"
+          curl -q --silent --show-error --fail --proto '=https' --max-time 30 --max-filesize 1048576 \
+            -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github.raw+json' \
+            "https://api.github.com/repos/anniebuckley626-rgb/game/contents/index.html?ref=$HEAD_SHA" -o game.bin
+      - name: Check document and JS syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > static_guard.py <<'PY'
+          """Static guard for the sample's single HTML file. Read UTF-8 from stdin. No JS execution."""
+          import hashlib,json,os,shutil,subprocess,sys
+          from html.parser import HTMLParser
+          class Index(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.tags=[];self.end=[];self.doctype=False;self.scripts=[];self.in_script=False;self.external=False
+              def handle_decl(self,decl):self.doctype=decl.strip().lower()=='doctype html'
+              def handle_starttag(self,tag,attrs):
+                  self.tags.append(tag)
+                  if tag=='script':
+                      self.external |= any(k=='src' for k,v in attrs)
+                      self.in_script=True;self.scripts.append('')
+              def handle_data(self,s):
+                  if self.in_script:self.scripts[-1]+=s
+              def handle_endtag(self,tag):
+                  self.end.append(tag)
+                  if tag=='script':self.in_script=False
+          def main():
+              blob=sys.stdin.buffer.read(1048577)
+              if not 0<len(blob)<=1048576:return 'size'
+              try:
+                  doc=Index();doc.feed(blob.decode('utf-8-sig'));doc.close()
+              except Exception:return 'invalid_html'
+              if not doc.doctype or any(doc.tags.count(t)!=1 or doc.end.count(t)!=1 for t in ('html','head','title','body')):return 'document'
+              if not doc.tags.count('canvas') or doc.tags.count('canvas')!=doc.end.count('canvas'):return 'canvas'
+              if doc.external or len(doc.scripts)!=1 or doc.end.count('script')!=1 or not doc.scripts[0].strip():return 'script'
+              node=shutil.which('node')
+              if not node:return 'parser_missing'
+              env={k:v for k,v in os.environ.items() if k.upper() in {'SYSTEMROOT','WINDIR','TEMP','TMP','PATH','LANG'}}
+              rc=subprocess.run([node,'--check','-'],input=doc.scripts[0].encode('utf8'),env=env,timeout=15,
+                                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode
+              if rc:return 'syntax'
+              print(json.dumps(dict(status='pass',length=len(blob),sha256=hashlib.sha256(blob).hexdigest(),scripts=1,canvas=doc.tags.count('canvas'))))
+          if __name__=='__main__':
+              status=main()
+              if status:print(json.dumps({'status':status}));raise SystemExit(2)
+          PY
+          python3 -I -B static_guard.py < game.bin
